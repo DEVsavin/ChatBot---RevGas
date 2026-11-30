@@ -1,8 +1,8 @@
 """Conversa de pedido: o motor do atendimento, sem canal e sem LLM.
 
 `Conversa.iniciar()` e `Conversa.responder(texto)` devolvem a lista de
-mensagens do chatbot. Quem lê o teclado ou o WhatsApp e mostra as
-mensagens é o canal (ex.: `chat_terminal.py`), não este módulo.
+mensagens do chatbot. Quem lê o que a pessoa digita e mostra as
+mensagens é o canal (`canal_web.py`), não este módulo.
 
 Máquina de estados pura (regras e if/else determinísticos), fazendo uma
 pergunta curta e individual por vez para não confundir o cliente.

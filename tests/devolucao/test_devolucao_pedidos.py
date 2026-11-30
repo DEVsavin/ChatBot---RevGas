@@ -382,13 +382,16 @@ def test_montagem_cria_a_devolucao_com_a_mesma_api_cadenciada(tmp_path):
     from revgas_chatbot.montagem import ConfigVendaReal, montar
 
     api = nova_api()
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={})
+    api.produtos.append({"id": 26717, "description": "botijão de gás", "establishment_id": 2580})
+    api.acordos.append({"id": 1, "product_id": 26717, "establishment_id": 2580, "suggested_value": "110.00",
+                        "minimum_value": "100.00", "is_default": True, "type": "PAYMENT_TYPE"})
+    programa = montar(tmp_path, relogio=api.relogio, api=api)
     d = programa.dependencias.devolucao
     assert isinstance(d, Devolucao)
     assert d._api is programa.dependencias.api  # noqa: SLF001 - Q2: um só controle de 1 req/s
     assert d._cliente_fixo is None  # noqa: SLF001
 
-    real = montar(tmp_path, relogio=api.relogio, api=api, ambiente={},
+    real = montar(tmp_path, relogio=api.relogio, api=api,
                   venda_real=ConfigVendaReal(url="https://api.exemplo.test/v1", chave="k", cliente_demo=5700355))
     assert real.dependencias.devolucao._cliente_fixo == 5700355  # noqa: SLF001
 

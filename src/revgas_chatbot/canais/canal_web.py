@@ -11,7 +11,7 @@ mesmo do terminal). Regras do canal (`.scratch/canal/spec.md`):
 - uma mensagem de cada vez (um cadeado em volta da conversa);
 - número fictício (DDD 00) = número do canal; qualquer outro = número
   digitado (não revela o cadastro);
-- venda real (M5) só com `--venda-real`: a página avisa;
+- sempre a API RevGás real (catálogo, clientes, vendas): a página avisa;
 - nenhum texto do cliente vai para o log.
 """
 
@@ -146,10 +146,8 @@ def main(
     """Liga o chat web em http://127.0.0.1:<porta> (só nesta máquina)."""
     parser = argparse.ArgumentParser(description="Chat web de teste (só nesta máquina)")
     parser.add_argument("--porta", type=int, default=PORTA, help=f"porta (padrão {PORTA})")
-    parser.add_argument("--venda-real", action="store_true",
-                        help="cria vendas DE VERDADE no estabelecimento 2580 (só o usuário liga; M5)")
     parser.add_argument("--avisar-entregadores", action="store_true",
-                        help="só com --venda-real: AVISA os entregadores (broadcast NEW_SALE); pede AVISAR")
+                        help="AVISA os entregadores (broadcast NEW_SALE); pede AVISAR")
     argumentos = parser.parse_args(argv)
 
     if rodar is None:
@@ -160,7 +158,7 @@ def main(
 
     ambiente = os.environ if ambiente is None else ambiente
     try:
-        programa = montar_do_ambiente(pasta_dados, ambiente, venda_real=argumentos.venda_real,
+        programa = montar_do_ambiente(pasta_dados, ambiente,
                                       avisar_entregadores=argumentos.avisar_entregadores)
         if programa.avisar_entregadores:
             confirmar_aviso(ler, lambda t: print(t, flush=True))

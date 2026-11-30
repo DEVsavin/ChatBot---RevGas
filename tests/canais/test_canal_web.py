@@ -12,14 +12,27 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from revgas_chatbot.api_revgas.api_falsa import RelogioFalso
+from revgas_chatbot import montagem
+from revgas_chatbot.api_revgas.api_falsa import ApiRevGasFalsa, RelogioFalso
 from revgas_chatbot.canais.canal_web import criar_app, main
 from revgas_chatbot.fuso import FUSO_TERESINA
-from revgas_chatbot.montagem import api_de_demonstracao, montar
+from revgas_chatbot.montagem import montar
 
 BASE = "http://127.0.0.1:8000"
 MARIA = "(00) 90000-0001"
 REAL = "(86) 99999-0000"  # um número que não é fictício (nunca é chamado)
+
+
+def api_de_demonstracao(relogio):
+    """API falsa com a Maria cadastrada e o botijão no catálogo (5500900000002 fica sem cadastro)."""
+    api = ApiRevGasFalsa(relogio=relogio)
+    api.clientes.append({"id": 501, "name": "Maria Exemplo", "phones": ["5500900000001"], "location": "Rua Exemplo",
+                         "number": "100", "neighborhood": "Centro", "city": "Teresina", "state_federation": "Piauí"})
+    api.produtos.append({"id": 26717, "description": "botijão de gás", "establishment_id": 2580})
+    api.acordos.append({"id": 1, "product_id": 26717, "establishment_id": 2580, "suggested_value": "110.00",
+                        "minimum_value": "100.00", "is_default": True, "type": "PAYMENT_TYPE"})
+    api.descricoes[26717] = "botijão de gás"
+    return api
 
 
 @pytest.fixture
@@ -27,9 +40,15 @@ def api():
     return api_de_demonstracao(RelogioFalso(datetime(2026, 11, 11, 15, 0, tzinfo=FUSO_TERESINA)))
 
 
+@pytest.fixture(autouse=True)
+def sem_internet(monkeypatch, api):
+    # main() monta a ApiRevGasHttp real: troca pela API falsa (nenhuma chamada sai daqui).
+    monkeypatch.setattr(montagem, "ApiRevGasHttp", lambda *a, **k: api)
+
+
 @pytest.fixture
 def cliente(tmp_path, api):
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={})
+    programa = montar(tmp_path, relogio=api.relogio, api=api)
     return TestClient(criar_app(programa, porta=8000, pasta_dados=tmp_path), base_url=BASE)
 
 
@@ -143,7 +162,7 @@ def test_mensagens_ao_mesmo_tempo_sao_atendidas_uma_de_cada_vez(tmp_path, api):
         return original(tel)
 
     api.buscar_clientes = buscar_lento
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={})
+    programa = montar(tmp_path, relogio=api.relogio, api=api)
     cliente = TestClient(criar_app(programa, porta=8000, pasta_dados=tmp_path), base_url=BASE)
     sessoes = [iniciar(cliente)["sessao"] for _ in range(2)]
 
@@ -175,7 +194,7 @@ def test_pagina_do_chat(cliente):
 
 def test_comando_liga_o_servidor_so_em_127_0_0_1_na_porta_8000(tmp_path):
     chamadas = []
-    main([], rodar=lambda app, **opcoes: chamadas.append(opcoes), pasta_dados=tmp_path, ambiente={})
+    main([], rodar=lambda app, **opcoes: chamadas.append(opcoes), pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
 
     [opcoes] = chamadas
     assert opcoes["host"] == "127.0.0.1"
@@ -185,11 +204,11 @@ def test_comando_liga_o_servidor_so_em_127_0_0_1_na_porta_8000(tmp_path):
 
 def test_comando_aceita_outra_porta_mas_nunca_outro_endereco(tmp_path):
     chamadas = []
-    main(["--porta", "8080"], rodar=lambda app, **opcoes: chamadas.append(opcoes), pasta_dados=tmp_path, ambiente={})
+    main(["--porta", "8080"], rodar=lambda app, **opcoes: chamadas.append(opcoes), pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
     assert chamadas[0]["host"] == "127.0.0.1" and chamadas[0]["port"] == 8080
 
     with pytest.raises(SystemExit):
-        main(["--host", "0.0.0.0"], rodar=lambda app, **opcoes: None, pasta_dados=tmp_path, ambiente={})
+        main(["--host", "0.0.0.0"], rodar=lambda app, **opcoes: None, pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
 
 
 # --- M5 (D16/D17): venda real ligada só com --venda-real --------------------------------
@@ -208,7 +227,7 @@ AMBIENTE_REAL = {
 @pytest.fixture
 def real(tmp_path, api):
     # Modo real com a API falsa no lugar da RevGás (nenhuma chamada sai daqui).
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={}, venda_real=CONFIG_REAL)
+    programa = montar(tmp_path, relogio=api.relogio, api=api, venda_real=CONFIG_REAL)
     return TestClient(criar_app(programa, porta=8000, pasta_dados=tmp_path), base_url=BASE)
 
 
@@ -250,25 +269,19 @@ def test_modo_real_pedido_completo_usa_o_cliente_fixo(real, api):
 
 
 def test_modo_real_uma_so_api_cadenciada(tmp_path, api):
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={}, venda_real=CONFIG_REAL)
+    programa = montar(tmp_path, relogio=api.relogio, api=api, venda_real=CONFIG_REAL)
 
     assert programa.dependencias.api is programa.dependencias.registrador._api
 
 
 def test_comando_com_venda_real_liga_e_avisa(tmp_path, capsys):
     chamadas = []
-    main(["--venda-real"], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
+    main([], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
 
     assert len(chamadas) == 1
     saida = capsys.readouterr().out
     assert "VENDA REAL LIGADA" in saida
     assert "chave-ficticia" not in saida
-
-
-def test_comando_sem_venda_real_nao_liga_mesmo_com_o_env(tmp_path, capsys):
-    main([], rodar=lambda app, **o: None, pasta_dados=tmp_path, ambiente=AMBIENTE_REAL)
-
-    assert "VENDA REAL" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("mudanca, nome", [
@@ -281,7 +294,7 @@ def test_comando_sem_venda_real_nao_liga_mesmo_com_o_env(tmp_path, capsys):
 def test_comando_com_venda_real_e_configuracao_errada_nao_liga(tmp_path, mudanca, nome):
     chamadas = []
     with pytest.raises(SystemExit) as erro:
-        main(["--venda-real"], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path,
+        main([], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path,
              ambiente={**AMBIENTE_REAL, **mudanca})
 
     assert chamadas == []
@@ -302,7 +315,7 @@ def test_06_cancelamento_no_chat_web_mostra_o_nome_do_produto(cliente):
 
 
 def test_venda_real_com_aviso_manda_new_sale(tmp_path, api):
-    programa = montar(tmp_path, relogio=api.relogio, api=api, ambiente={},
+    programa = montar(tmp_path, relogio=api.relogio, api=api,
                       venda_real=replace(CONFIG_REAL, avisar_entregadores=True))
     cliente = TestClient(criar_app(programa, porta=8000, pasta_dados=tmp_path), base_url=BASE)
     inicio = iniciar(cliente)
@@ -324,20 +337,11 @@ def test_venda_real_sem_a_opcao_continua_none(real, api):
     assert api.vendas_criadas()[0]["broadcast"] == "NONE"
 
 
-def test_avisar_sem_venda_real_nao_inicia(tmp_path):
-    chamadas = []
-    with pytest.raises(SystemExit) as erro:
-        main(["--avisar-entregadores"], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path,
-             ambiente=AMBIENTE_REAL, ler=lambda t: "AVISAR")
-
-    assert chamadas == [] and "--venda-real" in str(erro.value)
-
-
 @pytest.mark.parametrize("digitado", ["", "não", "avisar", "sim"])
 def test_avisar_sem_digitar_avisar_nao_inicia(tmp_path, digitado):
     chamadas = []
     with pytest.raises(SystemExit) as erro:
-        main(["--venda-real", "--avisar-entregadores"], rodar=lambda app, **o: chamadas.append(o),
+        main(["--avisar-entregadores"], rodar=lambda app, **o: chamadas.append(o),
              pasta_dados=tmp_path, ambiente=AMBIENTE_REAL, ler=lambda t: digitado)
 
     assert chamadas == [] and "AVISAR" in str(erro.value)
@@ -345,7 +349,7 @@ def test_avisar_sem_digitar_avisar_nao_inicia(tmp_path, digitado):
 
 def test_avisar_digitando_avisar_inicia_com_o_aviso(tmp_path, capsys):
     perguntas, chamadas = [], []
-    main(["--venda-real", "--avisar-entregadores"], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path,
+    main(["--avisar-entregadores"], rodar=lambda app, **o: chamadas.append(o), pasta_dados=tmp_path,
          ambiente=AMBIENTE_REAL, ler=lambda t: (perguntas.append(t), " AVISAR ")[1])
 
     assert len(chamadas) == 1
